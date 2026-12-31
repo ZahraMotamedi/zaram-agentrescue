@@ -9,7 +9,7 @@
 - Show verified/not-recovered counts and both report locations in the Windows window. A recovery needing review exposes the isolated output folder without claiming full success.
 - The Bright Glass Windows interface includes the native Windows folder picker, a confirmation dialog with Cancel as the default, and a scrollable report view. Recovery and output verification still run locally.
 - Windows/Python 3.12.10: 39/39 tests and final WinForms smoke passed in a separate copy. The normal launcher opened the native form from a path with spaces. Controlled synthetic WinForms runs verified completed (1/0), partial (1/1), and failed (0/2), with unchanged source hashes. See `QA-RECOVERY-STATUS-2026-12-31.md`.
-- Interactive picker/search, Explorer launch and path copying on this build, and other DPI settings still need manual verification. The existing Windows/Ubuntu GitHub Actions matrix is pending an approved candidate commit and push. No publication or release package is claimed for this draft.
+- Interactive picker/search, Explorer launch and path copying on this build, and other DPI settings still need manual verification. The Windows/Ubuntu Python 3.12 GitHub Actions matrix passed for commit `60bac7c` (run 52977386933, 39/39 on each runner). This draft has not been published as a Release.
 
 ## 0.1.0 recovery inventory baseline
 
