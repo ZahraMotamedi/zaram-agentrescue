@@ -1,8 +1,17 @@
 # ZARAM AgentRescue
 
-**Version: v0.1.0 Preview** · MIT · local, offline-first recovery review.
+**Version: v0.1.1 Preview candidate** · MIT · local, offline-first recovery review.
 
 When a coding-agent session ends or a handoff goes missing, AgentRescue helps you inspect the local project and a backup you choose. It checks common file formats, session JSONL structure, ZIP entries and project evidence. After review and explicit approval, it can recover verified ZIP files into a new folder. It never writes into the selected project. It cannot invent missing bytes or import a Claude Code session into Codex's private session store.
+
+## Community feedback
+
+The v0.1.1 Preview candidate responds to two independent comments in the public OpenAI Codex discussion #70885:
+
+- `mattbaconz` independently tested the original Windows release and reported that the private handoff did not show how many selected files differed from the project at preview. The candidate records that selected difference count.
+- `joinwell52-AI` suggested an optional, minimal recovery status JSON with a stable recovery ID, outcome, counts, and separate source-integrity status. The candidate keeps that aggregate JSON separate from file-level handoff details.
+
+These were independent community reports and suggestions. They do not imply collaboration, endorsement, or a tested integration. [Read the public discussion](https://github.com/openai/codex/discussions/70885).
 
 ## Demo
 ![Synthetic Windows recovery demo](docs/demo.gif)
@@ -20,7 +29,7 @@ The official CPython 3.12.10 Windows x64 embeddable distribution (PSF License Ve
 
 ### Quick Start
 
-For the Windows portable package, extract the ZIP anywhere you can write files and double-click `START_AGENTRESCUE.cmd`. It checks the Python version and opens the local WinForms window. Choose Project and Choose Backup ZIP open path-entry dialogs: paste a full path and select **Use Path**, or use **Browse...**. After Scan and Preview, select verified rows, approve, and choose a parent directory for a new recovery folder.
+For the Windows portable package, extract the ZIP anywhere you can write files and double-click `START_AGENTRESCUE.cmd`. It checks the Python version and opens the local WinForms window. Use **Browse** under **Project folder** and **Backup ZIP** to navigate or paste a path into the Windows picker. After **Scan & preview**, select verified rows with Ctrl or Shift, approve, and choose a parent directory for a new recovery folder.
 
 For direct launch from PowerShell:
 
@@ -45,6 +54,10 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\app.ps1
 
 No install step is used. The script's execution-policy bypass applies to that process only.
 
+For an optional local shareable summary, add `--shareable-status` to `restore.py recover`. Once a valid selection starts recovery and an output folder is created, `SHAREABLE-STATUS.json` is written for `completed`, `partial`, or `failed`, including zero recovered files. It contains exactly a recovery ID, outcome, recovered count, failed count, and source integrity (`unchanged`, `changed`, or `unknown`). Re-share the same JSON file to keep its ID; this does not rerun recovery. The private `RECOVERY-HANDOFF.md` holds the same ID, selected file results, names, hashes, and the preview difference count. Never publish that private report without review. If validation fails before output creation, no recovery starts and no report is written. If a report cannot be measured or written, do not infer counts; unknown counts are represented as `null` when available.
+
+`recovered_count` counts only selected files still present in the new output folder and verified against their preview SHA-256. `failed_count` is the number of selected files not successfully recovered, including failed, not-started, and rolled-back temporary copies. A first-file failure gives `failed` with zero recovered; a later failure can give `partial`. Successfully copied earlier files remain in the isolated output folder, so recovery is not all-or-nothing. The source project is only read and checked separately. For partial, failed, changed, or unknown source integrity, the CLI prints the result but exits with code 2; inspect the private handoff before using the output.
+
 For a fully synthetic end-to-end backup recovery:
 
 ```console
@@ -53,7 +66,11 @@ python -B examples/recovery_demo.py
 
 For a persistent synthetic fixture suitable for a later screen recording, run `python -B examples/prepare_gui_demo.py NEW_DIRECTORY`, then choose the printed project and backup paths in the Windows window. The fixture contains no customer files.
 
-The Windows window uses built-in WinForms. Choose a project and scan it; a ZIP is optional for this first step. For recovery, choose an authorized ZIP, scan each entry, select verified rows, approve, and choose a parent for a new output folder. Canceling approval or the folder dialog performs no recovery. The result includes verified SHA-256 hashes and a generated `RECOVERY-HANDOFF.md`. Run `powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\app.ps1 -SmokeTest` to check that the window initializes without changing any project.
+### Support the project ⭐
+
+If you find this project useful, consider giving it a star. It helps more people discover it and motivates me to keep building. Feedback and contributions are always welcome!
+
+The Windows window uses built-in WinForms. Choose a project and scan it; a ZIP is optional for this first step. For recovery, choose an authorized ZIP, scan each entry, select verified rows, approve, and choose a parent for a new output folder. Canceling approval or the folder dialog performs no recovery. The result includes verified SHA-256 hashes and a generated `RECOVERY-HANDOFF.md`. If recovery needs review after output creation, the window shows the private handoff location and enables Open Recovery Folder. Run `powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\app.ps1 -SmokeTest` to check that the window initializes without changing any project.
 
 ## Features
 
@@ -97,7 +114,7 @@ python -B recovery.py PROJECT --claude-jsonl CLAUDE.jsonl --codex-jsonl CODEX.js
 
 ZIP restore currently handles regular unencrypted file entries only. It checks each entry independently, so a healthy entry can be recovered even when another entry's DEFLATE data is damaged. When the ZIP central directory is missing, a conservative local-header reader can recover entries with explicit 32-bit sizes and verified CRC. That fallback is limited to 16 MiB per entry and 64 MiB total; data descriptors, ZIP64, encryption and unknown compression are not supported. It never guesses an offset or missing bytes. It excludes paths that look sensitive, rejects links and unsafe destinations, caps ordinary archives at 10,000 entries/256 MiB expanded and source hash verification at 512 MiB. It does not merge files or recover sessions, databases, Git state, permissions, or symlinks. Differences from a backup are evidence for review, not proof that the project file is corrupt.
 
-Before recovery, the tool rejects parent traversal and output paths that resolve inside the source project. Preview marks duplicate names, case-insensitive collisions, file/directory prefix conflicts and the generated report name as ineligible. An unexpected I/O failure after output creation reports the isolated partial output folder for inspection. Re-scan if a backup or project changes after preview.
+Before recovery, the tool rejects parent traversal and output paths that resolve inside the source project. Preview marks duplicate names, case-insensitive collisions, file/directory prefix conflicts and the generated report name as ineligible. An unexpected I/O failure after output creation is recorded per selected file in the isolated output report. Temporary file bytes are removed on copy failure; earlier verified files remain. Re-scan if a backup or project changes after preview.
 
 Pass `--no-git` to skip Git subprocesses, including worktree and bundle checks. This leaves Git statuses marked `unchecked` while the remaining evidence is reviewed.
 
@@ -114,6 +131,8 @@ By default the output shows numbered addresses, source and line references, and 
 For a Claude Code to Codex handoff, run the inventory on a safe project copy and pass only the session files you intend to inspect. Use the draft to check which inputs were supplied and which need local review. Then write down the last verified state and next action in your own handoff. The command can classify session records and cannot import or resume the session.
 
 ## Limitations and evidence
+
+For this v0.1.1 Preview candidate, the local Windows 11 / Python 3.12.10 suite passed 39/39 tests and the WinForms smoke check passed. Controlled synthetic complete (1/0), partial (1/1), and failed (0/2) recovery runs verified output hashes and unchanged source hashes. Interactive picker/search, physical Ctrl/Shift and Esc input, Explorer opening and path copying on this build, higher-DPI behavior, and the candidate's Windows/Ubuntu GitHub Actions run remain unconfirmed. The independent Linux 27/27 result applies to v0.1.0 and is not evidence for this candidate.
 
 - The local regression suite covers a temporary Git repository and bundle, healthy/damaged/DEFLATE-error ZIPs, malformed and oversized JSONL records, missing handoff evidence, conflicting skill manifests, distinct dated document versions, approval/cancel behavior, isolated ZIP recovery, output hashes, and unchanged source-project hashes.
 - The end-to-end fixture compares SHA-256 digests of all temporary source files before and after the JSON report and handoff commands. It checks that a planted private string, the source project name, and selected input filenames stay out of both outputs.

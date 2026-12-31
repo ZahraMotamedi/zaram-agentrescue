@@ -124,6 +124,12 @@ class AgentRescueApp(tk.Tk):
             return
         try:
             self.result = restore.recover(self.plan, choices, Path(output))
+            if self.result["outcome"] != "completed" or self.result["source_project_unchanged"] is not True:
+                self.status.config(text="4  Recovery needs review")
+                self.result_label.config(text=f"Output: {self.result['output']} | Private HANDOFF: {self.result['handoff']}")
+                self.open_button.config(state="normal")
+                messagebox.showwarning("Recovery needs review", "Inspect RECOVERY-HANDOFF.md before using the isolated output.")
+                return
             self.status.config(text="4  Recovery complete · SHA-256 verified")
             self.result_label.config(text=f"Recovered to: {self.result['output']} · {len(self.result['files'])} file(s) verified · HANDOFF: {self.result['handoff']}")
             self.open_button.config(state="normal")

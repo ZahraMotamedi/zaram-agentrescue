@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import zipfile
+import uuid
 import zlib
 
 from scan import is_link
@@ -163,7 +164,34 @@ def _project_hashes(root: Path) -> dict[str, str]:
     return result
 
 
-def recover(plan: dict, selected: list[str], output_path: Path) -> dict:
+def shareable_status(result: dict, recovery_id: str | None = None) -> dict:
+    """Only the measured, path-free fields of one recovery attempt."""
+    identifier = recovery_id or result.get("recovery_id")
+    outcome = result.get("outcome")
+    recovered = result.get("recovered_count")
+    failed = result.get("failed_count")
+    integrity = result.get("source_project_unchanged")
+    if (not isinstance(identifier, str) or not identifier
+            or outcome not in {"completed", "partial", "failed", "unknown"}
+            or type(recovered) not in (int, type(None))
+            or type(failed) not in (int, type(None))
+            or (recovered is not None and recovered < 0)
+            or (failed is not None and failed < 0)
+            or type(integrity) not in (bool, type(None))):
+        raise ValueError("A measured recovery result is required.")
+    if ((outcome == "completed" and (recovered is None or recovered == 0 or failed != 0))
+            or (outcome == "partial" and (recovered is None or recovered == 0
+                                            or failed is None or failed == 0))
+            or (outcome == "failed" and (recovered != 0 or failed is None or failed == 0))
+            or (outcome == "unknown" and (recovered is not None or failed is not None))):
+        raise ValueError("Recovery outcome and measured counts disagree.")
+    return {"recovery_id": identifier, "outcome": outcome,
+            "recovered_count": recovered, "failed_count": failed,
+            "source_integrity": "unknown" if integrity is None else
+            ("unchanged" if integrity else "changed")}
+
+
+def recover(plan: dict, selected: list[str], output_path: Path, *, share_status: bool = False) -> dict:
     """Explicit selection is the approval boundary; output must not exist."""
     requested_output = Path(output_path)
     if ".." in requested_output.parts:
@@ -180,6 +208,9 @@ def recover(plan: dict, selected: list[str], output_path: Path) -> dict:
                 if row.get("recoverable") and row["source"] in set(selected)}
     if not approved or approved != set(selected):
         raise ValueError("Select one or more previewed, recoverable files.")
+    if share_status and any(name.casefold() == "shareable-status.json"
+                            or name.casefold().startswith("shareable-status.json/") for name in approved):
+        raise ValueError("Selection conflicts with the optional status report name.")
     project = Path(plan["project"])
     if is_link(project) or not project.is_dir():
         raise ValueError("The source project is no longer a safe directory.")
@@ -201,12 +232,16 @@ def recover(plan: dict, selected: list[str], output_path: Path) -> dict:
         raise ValueError("Backup changed after preview; scan it again.")
     expected = {row["source"]: row for row in plan["entries"] if row.get("recoverable")}
     output_path.mkdir(parents=False)
-    copied = []
+    recovery_id = uuid.uuid4().hex
+    selected_names = sorted(approved)
+    states = {name: "not_started" for name in selected_names}
+    problem = None
     try:
         reader = (LocalZipReader(plan["archive"]) if plan.get("source_type") == "verified_local_headers"
                   else zipfile.ZipFile(plan["archive"]))
         with reader as archive:
-            for name in sorted(approved):
+            for name in selected_names:
+                states[name] = "failed"
                 info = archive.getinfo(name)
                 if _safe_name(info) != name:
                     raise ValueError("Archive entry changed after preview.")
@@ -230,38 +265,91 @@ def recover(plan: dict, selected: list[str], output_path: Path) -> dict:
                         raise ValueError("Backup entry changed or failed verification after preview.")
                     temporary.rename(target)
                 except BaseException:
+                    had_partial = temporary.exists()
                     temporary.unlink(missing_ok=True)
+                    if had_partial:
+                        states[name] = "rolled_back"
                     raise
-                copied.append({"source": name, "destination": str(target), "sha256": digest.hexdigest()})
+                states[name] = "copied"
     except (OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error, ValueError, KeyError) as error:
-        raise RuntimeError(f"Recovery stopped. Inspect the isolated partial output at {output_path}. Cause: {error}") from error
-    for row in copied:
-        content = Path(row["destination"]).read_bytes()
-        if _digest(content) != row["sha256"]:
-            raise OSError("Recovered file failed SHA-256 verification.")
-    if _project_hashes(project) != source_before:
-        raise OSError("Source project hashes changed during recovery.")
+        problem = f"{type(error).__name__}: {error}"
+    copied = []
+    for name in selected_names:
+        if states[name] != "copied":
+            continue
+        target = output_path / Path(*PurePosixPath(name).parts)
+        try:
+            if (is_link(target) or not target.is_file()
+                    or target.stat().st_size != expected[name]["size"]
+                    or _file_hash(target) != expected[name]["sha256"]):
+                raise OSError("Recovered file failed final SHA-256 verification.")
+        except (OSError, ValueError) as error:
+            states[name] = "failed"
+            if problem is None:
+                problem = f"{type(error).__name__}: {error}"
+        else:
+            states[name] = "recovered_verified"
+            copied.append({"source": name, "destination": str(target),
+                           "sha256": expected[name]["sha256"]})
+    try:
+        source_unchanged = _project_hashes(project) == source_before
+    except (OSError, ValueError):
+        source_unchanged = None
+    recovered_count = len(copied)
+    failed_count = len(selected_names) - recovered_count
+    outcome = ("completed" if failed_count == 0 else
+               "failed" if recovered_count == 0 else "partial")
+    differed_at_preview = sum(
+        row.get("status") == "different_from_project" and row.get("source") in approved
+        for row in plan["entries"]
+    )
+    tick = chr(96)
+    source_integrity = ("unchanged" if source_unchanged is True else
+                        "changed" if source_unchanged is False else "unknown")
     handoff = ["# AgentRescue recovery handoff", "", "Private local report. Review before sharing.",
-               "", "- Recovery folder: this directory", "- Source project: user-selected local folder",
-               f"- Backup SHA-256: `{plan['archive_sha256']}`",
-               f"- Backup evidence: `{plan.get('source_type', 'zip_directory')}`",
-               "- Source project file hashes: unchanged before and after recovery.", "",
-               "## Recovered files", ""]
-    handoff.extend(f"- `{row['source']}` · SHA-256 `{row['sha256']}`" for row in copied)
+               "", f"- Recovery ID: {tick}{recovery_id}{tick}",
+               f"- Outcome: {tick}{outcome}{tick}",
+               "- Recovery folder: this directory",
+               f"- Source project: {tick}{project}{tick}",
+               f"- Backup SHA-256: {tick}{plan['archive_sha256']}{tick}",
+               f"- Backup evidence: {tick}{plan.get('source_type', 'zip_directory')}{tick}",
+               f"- Source project file hashes: {source_integrity} after recovery.",
+               f"- {differed_at_preview} selected {'file' if differed_at_preview == 1 else 'files'} differed at preview.",
+               f"- Selected: {len(selected_names)}; recovered and verified: {recovered_count}; not successfully recovered: {failed_count}.",
+               "- Failed count includes failed, not started and rolled back selections.",
+               "", "## Selected file results", ""]
+    for name in selected_names:
+        detail = f"- {tick}{name}{tick}: {tick}{states[name]}{tick}"
+        if states[name] == "recovered_verified":
+            detail += f"; SHA-256 {tick}{expected[name]['sha256']}{tick}"
+        handoff.append(detail)
+    if problem:
+        handoff.extend(["", "## Recovery issue", "", problem])
     unavailable = sum(not row.get("recoverable", False) for row in plan["entries"])
     handoff.extend(["", "## Limits", "", f"- {unavailable} backup entry or entries were not eligible for recovery.",
                     "- An absent file without a verified source cannot be reconstructed.",
                     "- Agent sessions were not imported into another application's private store."])
     if plan.get("archive_issue"):
-        handoff.append(f"- Archive tail issue: `{plan['archive_issue']}`.")
+        handoff.append(f"- Archive tail issue: {tick}{plan['archive_issue']}{tick}.")
     handoff_path = output_path / "RECOVERY-HANDOFF.md"
     if handoff_path.exists():
         raise ValueError("Backup selection conflicts with the generated recovery report name.")
     handoff_path.write_text("\n".join(handoff) + "\n", encoding="utf-8")
-    return {"output": str(output_path), "files": copied,
-            "source_project_unchanged": True,
-            "verification": "Each output SHA-256 matches backup bytes; source-project file hashes match before and after.",
-            "handoff": str(handoff_path)}
+    result = {"output": str(output_path), "files": copied,
+              "file_results": [{"source": name, "status": states[name]} for name in selected_names],
+              "recovery_id": recovery_id, "outcome": outcome,
+              "recovered_count": recovered_count, "failed_count": failed_count,
+              "source_project_unchanged": source_unchanged,
+              "verification": "Only recovered_verified files remain and match preview SHA-256; source-project integrity is reported separately.",
+              "handoff": str(handoff_path)}
+    if share_status:
+        status_path = output_path / "SHAREABLE-STATUS.json"
+        status = shareable_status(result)
+        with status_path.open("x", encoding="utf-8") as handle:
+            json.dump(status, handle, indent=2)
+            handle.write("\n")
+        result["shareable_status"] = str(status_path)
+    return result
 
 
 def main() -> None:
@@ -275,6 +363,7 @@ def main() -> None:
             command.add_argument("--select", action="append", required=True)
             command.add_argument("--output", required=True, type=Path)
             command.add_argument("--expected-sha256", required=True)
+            command.add_argument("--shareable-status", action="store_true")
     args = parser.parse_args()
     try:
         plan = preview(args.zip, args.project)
@@ -283,10 +372,13 @@ def main() -> None:
         else:
             if plan["archive_sha256"] != args.expected_sha256:
                 raise ValueError("Backup changed after preview; scan it again.")
-            result = recover(plan, args.select, args.output)
+            result = recover(plan, args.select, args.output, share_status=args.shareable_status)
     except (OSError, ValueError, zipfile.BadZipFile, zlib.error, RuntimeError) as error:
         parser.exit(2, f"AgentRescue: {error}\n")
     print(json.dumps(result, indent=2))
+    if args.command == "recover" and (result["outcome"] != "completed"
+                                      or result["source_project_unchanged"] is not True):
+        parser.exit(2, f"AgentRescue: review the recovery report at {result['handoff']}\n")
 
 
 if __name__ == "__main__":

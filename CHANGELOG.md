@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Complete opt-in local `SHAREABLE-STATUS.json` for measured completed, partial, and failed recoveries, including zero recovered files. Counts reflect final verified output, source integrity is independent, and the same recovery ID appears in both reports.
+- Record each selected file as recovered and verified, failed, not started, or rolled back in the private handoff. Preserve isolated partial output and remove only an interrupted temporary copy.
+- Let local windows surface the isolated output and private handoff when a started recovery needs review.
+- Record how many selected files had a different_from_project status at preview in the private recovery handoff.
+- Add synthetic regression coverage for zero differences, same-size staged and unstaged edits, subset selection, and unchanged source files.
+
 ## v0.1.0 Preview · 2026-12-26
 
 - Added pasteable local path dialogs for the project, backup ZIP, and recovery output parent.

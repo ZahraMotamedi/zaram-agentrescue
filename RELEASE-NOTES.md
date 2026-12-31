@@ -1,5 +1,16 @@
 # Release notes
 
+## Proposed v0.1.1 Preview — Recovery Status (unreleased draft)
+
+- Independent community feedback: `mattbaconz` tested the original Windows release and asked for the selected preview-difference count in `RECOVERY-HANDOFF.md`; `joinwell52-AI` suggested an optional aggregate JSON with a stable recovery ID and separate source-integrity state. The candidate implements these bounded changes. These are feedback and suggestions, not collaboration, endorsement, or an integration. [Public discussion #70885](https://github.com/openai/codex/discussions/70885).
+
+- Record the final state of every selected file, the selected preview differences, and a stable recovery ID in the private handoff.
+- Optional local shareable JSON covers completed, partial, and failed attempts after output creation. Counts reflect verified final output; source integrity is independent. Re-sharing the existing file preserves its ID without rerunning recovery.
+- Show verified/not-recovered counts and both report locations in the Windows window. A recovery needing review exposes the isolated output folder without claiming full success.
+- The Bright Glass Windows interface includes the native Windows folder picker, a confirmation dialog with Cancel as the default, and a scrollable report view. Recovery and output verification still run locally.
+- Windows/Python 3.12.10: 39/39 tests and final WinForms smoke passed in a separate copy. The normal launcher opened the native form from a path with spaces. Controlled synthetic WinForms runs verified completed (1/0), partial (1/1), and failed (0/2), with unchanged source hashes. See `QA-RECOVERY-STATUS-2026-12-31.md`.
+- Interactive picker/search, Explorer launch and path copying on this build, and other DPI settings still need manual verification. The existing Windows/Ubuntu GitHub Actions matrix is pending an approved candidate commit and push. No publication or release package is claimed for this draft.
+
 ## 0.1.0 recovery inventory baseline
 
 - Added metadata-only path inventories and shareable aggregate counts.
