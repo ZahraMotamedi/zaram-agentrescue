@@ -378,7 +378,7 @@ class RestoreTests(unittest.TestCase):
         output = self.root / "hash-mismatch-output"
         original_hash = restore._file_hash
         def mismatched(path):
-            if Path(path) == output / "src/restored.py":
+            if Path(path).resolve() == (output / "src/restored.py").resolve():
                 return "0" * 64
             return original_hash(path)
         before = restore._project_hashes(self.project)
