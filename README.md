@@ -14,9 +14,9 @@ The v0.1.1 Preview candidate responds to two independent comments in the public 
 These were independent community reports and suggestions. They do not imply collaboration, endorsement, or a tested integration. [Read the public discussion](https://github.com/openai/codex/discussions/70885).
 
 ## Demo
-![Synthetic Windows recovery demo](docs/demo.gif)
+![Edited v0.1.1 synthetic Windows recovery demo](docs/demo.gif)
 
-Full video: [Download MP4 demo](https://github.com/ZahraMotamedi/zaram-agentrescue/releases/download/v0.1.0/ZARAM-AgentRescue-Demo.mp4)
+Earlier v0.1.0 video: [Download MP4 demo](https://github.com/ZahraMotamedi/zaram-agentrescue/releases/download/v0.1.0/ZARAM-AgentRescue-Demo.mp4)
 ## Quick start
 
 ### System requirements
